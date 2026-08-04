@@ -1,0 +1,377 @@
+<!doctype html>
+<html lang="he" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex, nofollow">
+<title>SP2 · מחשבון פרופיל סנסורי 2</title>
+<!--
+  SP2 deployed tool (Allison, internal). Passcode-gated: the copyrighted SP2 items live in a PRIVATE
+  Supabase table and load only after the correct passcode (via a SECURITY DEFINER RPC) — this page's
+  public source contains NONE of Pearson's items. Responses write to a write-only table that only
+  Claude Code (service key) can read. No patient names — use initials/a code.
+-->
+<style>
+  :root{
+    --bg:#f4f6f8; --card:#fff; --ink:#1c2530; --muted:#6b7885; --line:#e2e7ec;
+    --strong:#c0392b; --strong-bg:#fdecea; --mild:#d98a1f; --mild-bg:#fef6e7;
+    --typ:#2e7d52; --typ-bg:#eaf5ee; --accent:#2c6fb5;
+    --seek:#8e44ad; --avoid:#c0392b; --sens:#d98a1f; --reg:#2c6fb5;
+  }
+  *{box-sizing:border-box}
+  body{margin:0;background:var(--bg);color:var(--ink);direction:rtl;
+    font-family:"Segoe UI",Arial,"Helvetica Neue",sans-serif;font-size:16px;line-height:1.5}
+  /* ---- gate ---- */
+  #gate{min-height:100vh;display:flex;align-items:center;justify-content:center;padding:20px}
+  .gatebox{background:var(--card);border:1px solid var(--line);border-radius:16px;
+    padding:32px;max-width:420px;width:100%;text-align:center;box-shadow:0 12px 40px rgba(0,0,0,.08)}
+  .gatebox h1{font-size:20px;margin:0 0 6px}
+  .gatebox p{color:var(--muted);font-size:14px;margin:0 0 18px}
+  .gatebox input{width:100%;padding:12px;border:1px solid var(--line);border-radius:10px;font-size:16px;
+    text-align:center;font-family:inherit;margin-bottom:12px}
+  .gatebox button{width:100%;padding:12px;border:none;border-radius:10px;background:var(--accent);
+    color:#fff;font-size:16px;font-weight:600;cursor:pointer;font-family:inherit}
+  .gatebox .err{color:var(--strong);font-size:13px;min-height:18px;margin-top:6px}
+  /* ---- app ---- */
+  #app{display:none}
+  header{background:var(--card);border-bottom:1px solid var(--line);padding:14px 16px;position:sticky;top:0;z-index:5}
+  h1.t{margin:0 0 2px;font-size:19px}
+  .sub{color:var(--muted);font-size:13px}
+  .meta{display:flex;gap:10px;flex-wrap:wrap;margin-top:10px}
+  .meta input{padding:7px 10px;border:1px solid var(--line);border-radius:8px;font-size:14px;font-family:inherit;width:150px}
+  .hdr-actions{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-top:10px}
+  .hdr-actions button{padding:8px 14px;border-radius:8px;border:1px solid var(--line);background:#fff;cursor:pointer;font-family:inherit;font-size:13.5px}
+  .hdr-actions button.send{background:#2e7d52;color:#fff;border-color:#2e7d52;font-weight:600}
+  .hdr-actions button.new{background:#c0392b;color:#fff;border-color:#c0392b}
+  .saved{font-size:12px;color:var(--typ)}
+  .wrap{max-width:1180px;margin:0 auto;padding:16px;display:grid;grid-template-columns:1fr 340px;gap:18px;align-items:start}
+  @media(max-width:900px){.wrap{grid-template-columns:1fr}}
+  .card{background:var(--card);border:1px solid var(--line);border-radius:12px;margin-bottom:14px;overflow:hidden}
+  .card-head{padding:10px 14px;background:#eef2f6;border-bottom:1px solid var(--line);font-weight:600;display:flex;justify-content:space-between}
+  .card-head .cat{font-size:12px;color:var(--muted);font-weight:400}
+  .item{display:flex;align-items:flex-start;gap:10px;padding:9px 14px;border-bottom:1px solid #f1f4f7}
+  .item:last-child{border-bottom:none}
+  .item .n{min-width:26px;color:var(--muted);font-size:13px;padding-top:6px}
+  .item .txt{flex:1;font-size:14.5px}
+  .item .tag{font-size:10.5px;color:#fff;padding:1px 6px;border-radius:6px;margin-inline-start:6px;white-space:nowrap}
+  .tag.seek{background:var(--seek)}.tag.avoid{background:var(--avoid)}.tag.sens{background:var(--sens)}.tag.reg{background:var(--reg)}.tag.none{background:#9aa6b0}
+  .btns{display:flex;gap:4px;flex-wrap:wrap}
+  .btns button{width:34px;height:34px;border:1px solid var(--line);background:#fff;border-radius:8px;font-size:14px;cursor:pointer;font-family:inherit;color:var(--ink)}
+  .btns button.nr{width:auto;padding:0 8px;font-size:12px;color:var(--muted)}
+  .btns button.on{background:var(--accent);color:#fff;border-color:var(--accent);font-weight:700}
+  .btns button.nr.on{background:#9aa6b0;border-color:#9aa6b0}
+  .qbox{padding:10px 14px;border-bottom:1px solid #f1f4f7}
+  .qbox:last-child{border-bottom:none}
+  .qbox label{display:block;font-size:14px;font-weight:600;margin-bottom:5px}
+  .qbox .why{font-size:11.5px;color:var(--muted);font-weight:400;margin-bottom:5px}
+  .qbox textarea{width:100%;min-height:52px;border:1px solid var(--line);border-radius:8px;padding:8px;font-family:inherit;font-size:14px;direction:rtl;resize:vertical}
+  .panel{position:sticky;top:92px}
+  .panel .box{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:14px;margin-bottom:14px}
+  .panel h2{margin:0 0 10px;font-size:15px}
+  .row{display:flex;justify-content:space-between;align-items:center;gap:8px;padding:6px 0;border-bottom:1px dashed #eef1f4;font-size:13.5px}
+  .row:last-child{border-bottom:none}
+  .row .name{flex:1}
+  .row .sc{font-variant-numeric:tabular-nums;color:var(--muted);min-width:52px;text-align:center}
+  .band{font-size:12px;padding:2px 8px;border-radius:20px;white-space:nowrap;min-width:104px;text-align:center}
+  .b-strong{background:var(--strong-bg);color:var(--strong);font-weight:600}
+  .b-mild{background:var(--mild-bg);color:var(--mild)}
+  .b-typ{background:var(--typ-bg);color:var(--typ)}
+  .nrwarn{color:var(--strong);font-size:11px;margin-inline-start:4px}
+  .prog{font-size:12px;color:var(--muted);margin-top:6px}
+  .status{font-size:13px;margin-top:8px;min-height:18px}
+  .status.ok{color:var(--typ)} .status.err{color:var(--strong)}
+  textarea#out{width:100%;height:120px;margin-top:8px;border:1px solid var(--line);border-radius:8px;padding:8px;font-family:inherit;font-size:12.5px;direction:rtl}
+  .legend{font-size:11.5px;color:var(--muted);line-height:1.7;margin-top:8px}
+</style>
+</head>
+<body>
+
+<div id="gate">
+  <div class="gatebox">
+    <h1>פרופיל סנסורי 2 — כלי פנימי</h1>
+    <p>הכניסי את קוד הגישה כדי לטעון את השאלון.</p>
+    <input id="pass" type="password" placeholder="קוד גישה" autocomplete="off">
+    <button onclick="unlock()">כניסה</button>
+    <div class="err" id="gateErr"></div>
+  </div>
+</div>
+
+<div id="app">
+  <header>
+    <h1 class="t">פרופיל סנסורי 2 — מחשבון + שאלות</h1>
+    <div class="sub">5 = כמעט תמיד · 1 = כמעט אף פעם לא · NR = לא רלוונטי · ללא שם מלא — ראשי תיבות/קוד בלבד</div>
+    <div class="meta">
+      <input id="kid" placeholder="קוד/ראשי תיבות">
+      <input id="age" placeholder="גיל">
+      <input id="rep" placeholder="מדווח/ת">
+      <input id="dt"  placeholder="תאריך">
+    </div>
+    <div class="hdr-actions">
+      <button class="send" onclick="sendToClaude()">שליחה ל-Claude (שמירה)</button>
+      <button onclick="copySummary()">העתק סיכום</button>
+      <button onclick="window.print()">PDF</button>
+      <button class="new" onclick="clearAll()">אבחון חדש</button>
+      <span class="saved" id="saved">נשמר מקומית ✓</span>
+    </div>
+  </header>
+
+  <div class="wrap">
+    <main>
+      <div class="card">
+        <div class="card-head"><span>שאלות פתוחות להורים</span><span class="cat">מעבר ל-86 ההיגדים</span></div>
+        <div id="questions"></div>
+      </div>
+      <div id="form"></div>
+    </main>
+
+    <aside class="panel">
+      <div class="box"><h2>דפוסי עיבוד חושי</h2><div id="quads"></div></div>
+      <div class="box"><h2>סולמות חושיים והתנהגותיים</h2><div id="scales"></div></div>
+      <div class="box">
+        <div class="prog" id="prog"></div>
+        <div class="status" id="status"></div>
+        <textarea id="out" placeholder="«העתק סיכום» ייצור כאן בלוק מוכן להדבקה."></textarea>
+        <div class="legend">
+          <b>מקרא:</b> <span style="color:var(--seek)">חיפוש</span> · <span style="color:var(--avoid)">הימנעות</span> ·
+          <span style="color:var(--sens)">רגישות</span> · <span style="color:var(--reg)">רישום</span>.
+          פריטים 15, 86 מנוקדים אך אינם נכללים בסולם שלהם.
+        </div>
+      </div>
+    </aside>
+  </div>
+</div>
+
+<script>
+const SB_URL = "https://fxpaacqnsbnbzbcabpvi.supabase.co";
+const SB_KEY = "sb_publishable_JTb6iSLPvZVAYhQELImNfQ_4bvD4-Hy";
+
+const SECT = {
+  aud:'עיבוד שמיעתי', vis:'עיבוד חזותי', tou:'עיבוד תחושת מגע', mov:'עיבוד תנועתי',
+  bod:'עיבוד מנח גוף', ora:'עיבוד תחושתי בפה', beh:'סולם התנהגותי', soc:'סולם חברתי-רגשי', att:'סולם קשבי'
+};
+const SECT_ORDER = ['aud','vis','tou','mov','bod','ora','beh','soc','att'];
+const SCALES = {
+  aud:['עיבוד שמיעתי',40,[32,25,10,3]], vis:['עיבוד חזותי',30,[22,18,9,5]],
+  tou:['עיבוד תחושת מגע',55,[29,22,8,1]], mov:['עיבוד תנועתי',40,[25,19,7,2]],
+  bod:['עיבוד מנח גוף',40,[20,16,5,1]], ora:['עיבוד תחושתי בפה',50,[33,25,8,0]],
+  beh:['סולם התנהגותי',45,[30,23,9,2]], soc:['סולם חברתי-רגשי',70,[42,32,13,3]],
+  att:['סולם קשבי',50,[32,25,9,1]]
+};
+const QUADS = {
+  seek:['חיפוש / מחפש',95,[61,48,20,7]], avoid:['הימנעות / נמנע',100,[60,47,21,8]],
+  sens:['רגישות / רגיש',95,[54,43,18,7]], reg:['רישום / צופה',110,[56,44,19,7]]
+};
+const QTAG={seek:'seek',avoid:'avoid',sens:'sens',reg:'reg'};
+const QNAME={seek:'חיפוש',avoid:'הימנעות',sens:'רגישות',reg:'רישום'};
+
+// interview questions (Claude-authored — NOT copyrighted SP2 content)
+const QUESTIONS = [
+  {k:'setting', label:'מסגרת: הבית מול הגן', why:'האם הבית תואם את תמונת החיפוש של הגן, או שזה עולה רק בעומס קבוצתי?',
+   ph:'בגן: נוגע/מנשק ילדים, מתחת לכיסאות, מכניס דברים לפה, קול לא מווסת, מרביץ בכעס — מה מזה בבית? מתי כן (פארק/אחים/אירועים)?'},
+  {k:'underreg', label:'תת-תגובתיות / החמצת קלט', why:'',
+   ph:'קוראים בשמו וצריך כמה פעמים? שקוע עד שלא שומע? סכנות (כביש/גבהים/מים) בלי לשים לב?'},
+  {k:'reg_move', label:'ויסות ותנועה', why:'',
+   ph:'מחפש תנועה/סחרחורת/טיפוס/התנגשות? מה מרגיע אותו? הקול הגבוה — מתי?'},
+  {k:'details', label:'פרטים פתוחים', why:'',
+   ph:'אכילה — מה "לא מסודר"? בוקר/התארגנות? חברתי — הקושי במילים שלה? מוטוריקה גסה — נפילות/סרבול/הימנעות?'},
+  {k:'open_close', label:'פתיחה / סגירה', why:'',
+   ph:'מה הכי מדאיג אותך? מה היית רוצה שייצא מהתהליך?'},
+];
+
+let ITEMS = [];          // from Supabase
+const state = {};        // n -> 1..5 or 'NR'
+const iv = {};           // question k -> text
+const LS = 'sp2_deploy_v1';
+
+async function unlock(){
+  const pass = document.getElementById('pass').value.trim();
+  const err = document.getElementById('gateErr');
+  err.textContent = 'טוען…';
+  try{
+    const r = await fetch(SB_URL+'/rest/v1/rpc/sp2_get_items',{
+      method:'POST', headers:{apikey:SB_KEY, Authorization:'Bearer '+SB_KEY, 'Content-Type':'application/json'},
+      body: JSON.stringify({pass})
+    });
+    const data = await r.json();
+    if(!Array.isArray(data) || data.length===0){ err.textContent='קוד שגוי או שאין פריטים.'; return; }
+    ITEMS = data.sort((a,b)=>a.item_number-b.item_number);
+    sessionStorage.setItem('sp2_pass_ok','1');
+    document.getElementById('gate').style.display='none';
+    document.getElementById('app').style.display='block';
+    buildQuestions(); buildForm(); load(); paintSaved(); compute();
+  }catch(e){ err.textContent='שגיאת רשת: '+e.message; }
+}
+document.getElementById('pass').addEventListener('keydown',e=>{if(e.key==='Enter')unlock();});
+
+function buildQuestions(){
+  const c=document.getElementById('questions'); c.innerHTML='';
+  QUESTIONS.forEach(q=>{
+    const d=document.createElement('div'); d.className='qbox';
+    d.innerHTML=`<label>${q.label}${q.why?`<span class="why">${q.why}</span>`:''}</label>
+      <textarea data-k="${q.k}" placeholder="${q.ph}"></textarea>`;
+    c.appendChild(d);
+  });
+  c.querySelectorAll('textarea').forEach(t=>{
+    t.addEventListener('input',()=>{iv[t.dataset.k]=t.value; save();});
+  });
+}
+
+function buildForm(){
+  const f=document.getElementById('form'); f.innerHTML='';
+  SECT_ORDER.forEach(key=>{
+    const its=ITEMS.filter(it=>it.section===key);
+    if(!its.length) return;
+    const card=document.createElement('div'); card.className='card';
+    card.innerHTML=`<div class="card-head"><span>${SECT[key]}</span><span class="cat" id="h-${key}">—</span></div>`;
+    its.forEach(it=>{
+      const q=it.quadrant; const tagCls=q?QTAG[q]:'none'; const tagTxt=q?QNAME[q]:'—';
+      const star=it.excluded?' <span title="לא נכלל בסולם" style="color:#c0392b">*</span>':'';
+      const row=document.createElement('div'); row.className='item';
+      row.innerHTML=`<div class="n">${it.item_number}${star}</div>
+        <div class="txt">${it.text_he}<span class="tag ${tagCls}">${tagTxt}</span></div>
+        <div class="btns" data-n="${it.item_number}">
+          ${[5,4,3,2,1].map(v=>`<button data-v="${v}">${v}</button>`).join('')}
+          <button class="nr" data-v="NR">NR</button></div>`;
+      card.appendChild(row);
+    });
+    f.appendChild(card);
+  });
+  f.querySelectorAll('.btns').forEach(g=>{
+    g.querySelectorAll('button').forEach(b=>{
+      b.onclick=()=>{
+        const n=+g.dataset.n, v=b.dataset.v;
+        state[n]=(String(state[n])===v)?undefined:(v==='NR'?'NR':+v);
+        g.querySelectorAll('button').forEach(x=>x.classList.remove('on'));
+        if(state[n]!==undefined) b.classList.add('on');
+        save(); compute();
+      };
+    });
+  });
+}
+
+function bandOf(score,cuts){const[a,b,c,d]=cuts;
+  if(score>=a)return['הרבה יותר מאחרים','b-strong']; if(score>=b)return['יותר מאחרים','b-mild'];
+  if(score>=c)return['כמו אחרים','b-typ']; if(score>=d)return['פחות מאחרים','b-mild'];
+  return['הרבה פחות מאחרים','b-strong'];}
+
+function compute(){
+  const sd={}, qd={};
+  for(const key of Object.keys(SCALES)){
+    let sum=0,rated=0,nr=0,total=0;
+    ITEMS.filter(it=>it.section===key && !it.excluded).forEach(it=>{total++;const v=state[it.item_number];
+      if(v==='NR')nr++;else if(typeof v==='number'){sum+=v;rated++;}});
+    sd[key]={sum,rated,nr,total};
+  }
+  for(const key of Object.keys(QUADS)){
+    let sum=0,rated=0,nr=0,total=0;
+    ITEMS.filter(it=>it.quadrant===key).forEach(it=>{total++;const v=state[it.item_number];
+      if(v==='NR')nr++;else if(typeof v==='number'){sum+=v;rated++;}});
+    qd[key]={sum,rated,nr,total};
+  }
+  renderPanel('quads',QUADS,qd); renderPanel('scales',SCALES,sd);
+  for(const key of Object.keys(SCALES)){const d=sd[key];const h=document.getElementById('h-'+key);if(h)h.textContent=`${d.rated+d.nr}/${d.total}`;}
+  const done=Object.values(state).filter(v=>v!==undefined).length;
+  document.getElementById('prog').textContent=`מולאו ${done} / ${ITEMS.length} היגדים`;
+  return {sd,qd};
+}
+function renderPanel(elId,defs,data){
+  const el=document.getElementById(elId); el.innerHTML='';
+  for(const key of Object.keys(defs)){
+    const [label,max,cuts]=defs[key]; const d=data[key];
+    const complete=(d.rated+d.nr)===d.total && d.total>0;
+    const [bandTxt,bandCls]=bandOf(d.sum,cuts);
+    const nrflag=d.nr?`<span class="nrwarn">${d.nr}×NR</span>`:'';
+    const sc=complete?`${d.sum}/${max}`:`${d.sum} <span style="opacity:.5">(${d.rated+d.nr}/${d.total})</span>`;
+    const bandShow=complete?`<span class="band ${bandCls}">${bandTxt}</span>`:`<span class="band" style="color:#9aa6b0">—</span>`;
+    el.innerHTML+=`<div class="row"><span class="name">${label}${nrflag}</span><span class="sc">${sc}</span>${bandShow}</div>`;
+  }
+}
+
+function buildSummaryObj(){
+  const {sd,qd}=compute();
+  const quads={}, scales={};
+  for(const k of Object.keys(QUADS)){const d=qd[k],[l,mx,c]=QUADS[k];const[b]=bandOf(d.sum,c);
+    quads[k]={label:l,raw:d.sum,max:mx,band:b,nr:d.nr};}
+  for(const k of Object.keys(SCALES)){const d=sd[k],[l,mx,c]=SCALES[k];const[b]=bandOf(d.sum,c);
+    scales[k]={label:l,raw:d.sum,max:mx,band:b,nr:d.nr};}
+  return {quads,scales};
+}
+
+function v(id){return (document.getElementById(id).value||'').trim();}
+
+function summaryText(){
+  const {quads,scales}=buildSummaryObj();
+  const L=[];
+  L.push('פרופיל סנסורי 2 — שאלון להורים');
+  const idl=[v('kid'),v('age')].filter(Boolean).join(' · '); if(idl)L.push(idl);
+  const rep=[v('rep'),v('dt')].filter(Boolean).join(' · '); if(rep)L.push('מדווח/ת: '+rep);
+  L.push(''); L.push('דפוסי עיבוד חושי:');
+  for(const k of Object.keys(quads)){const q=quads[k];L.push(`- ${q.label}: ${q.raw}/${q.max} — ${q.band}${q.nr?` (${q.nr} NR)`:''}`);}
+  L.push(''); L.push('סולמות חושיים והתנהגותיים:');
+  for(const k of Object.keys(scales)){const s=scales[k];L.push(`- ${s.label}: ${s.raw}/${s.max} — ${s.band}${s.nr?` (${s.nr} NR)`:''}`);}
+  const answered=QUESTIONS.filter(q=>(iv[q.k]||'').trim());
+  if(answered.length){L.push(''); L.push('שאלות פתוחות:');
+    answered.forEach(q=>{L.push(`- ${q.label}: ${iv[q.k].trim()}`);});}
+  const done=Object.values(state).filter(x=>x!==undefined).length;
+  if(done<ITEMS.length){L.push(''); L.push(`שים לב: מולאו ${done}/${ITEMS.length} היגדים — ניקוד חלקי.`);}
+  return L.join('\n');
+}
+
+function copySummary(){
+  const out=summaryText(); const ta=document.getElementById('out'); ta.value=out; ta.select();
+  try{document.execCommand('copy');}catch(e){}
+  navigator.clipboard&&navigator.clipboard.writeText(out).catch(()=>{});
+  setStatus('הסיכום הועתק.', true);
+}
+
+async function sendToClaude(){
+  const code=v('kid');
+  if(!code){ setStatus('הכניסי קוד/ראשי תיבות לפני שליחה (לא שם מלא).', false); return; }
+  const {quads,scales}=buildSummaryObj();
+  const payload={
+    subject_code:code, age:v('age'), reporter:v('rep'), form:'child-3-14',
+    items:{...state}, quadrants:quads, scales:scales, interview:{...iv}, summary_text:summaryText()
+  };
+  setStatus('שולח…', true);
+  try{
+    const r=await fetch(SB_URL+'/rest/v1/sp2_responses',{
+      method:'POST', headers:{apikey:SB_KEY, Authorization:'Bearer '+SB_KEY,
+        'Content-Type':'application/json', Prefer:'return=minimal'},
+      body: JSON.stringify(payload)
+    });
+    if(r.ok){ setStatus('נשלח ל-Claude ✓  (קוד: '+code+') — אמרי ל-Claude "משוך '+code+'".', true); }
+    else{ const t=await r.text(); setStatus('שגיאה בשליחה: '+r.status+' '+t.slice(0,80), false); }
+  }catch(e){ setStatus('שגיאת רשת: '+e.message, false); }
+}
+function setStatus(msg,ok){const s=document.getElementById('status');s.textContent=msg;s.className='status '+(ok?'ok':'err');}
+
+function save(){
+  try{localStorage.setItem(LS,JSON.stringify({state,iv,kid:v('kid'),age:v('age'),rep:v('rep'),dt:v('dt')}));}catch(e){}
+  const s=document.getElementById('saved'); if(s)s.textContent='נשמר מקומית ✓';
+}
+function load(){
+  try{const b=JSON.parse(localStorage.getItem(LS)||'null'); if(!b)return;
+    Object.assign(state,b.state||{}); Object.assign(iv,b.iv||{});
+    if(b.kid)document.getElementById('kid').value=b.kid;
+    if(b.age)document.getElementById('age').value=b.age;
+    if(b.rep)document.getElementById('rep').value=b.rep;
+    if(b.dt)document.getElementById('dt').value=b.dt;
+  }catch(e){}
+}
+function paintSaved(){
+  document.querySelectorAll('.btns').forEach(g=>{const n=+g.dataset.n,val=state[n];if(val===undefined)return;
+    g.querySelectorAll('button').forEach(b=>{if(b.dataset.v===String(val))b.classList.add('on');});});
+  document.querySelectorAll('#questions textarea').forEach(t=>{if(iv[t.dataset.k])t.value=iv[t.dataset.k];});
+}
+function clearAll(){
+  if(!confirm('לנקות הכל ולהתחיל אבחון חדש?'))return;
+  for(const k in state)delete state[k]; for(const k in iv)delete iv[k];
+  localStorage.removeItem(LS);
+  ['kid','age','rep','dt'].forEach(id=>document.getElementById(id).value='');
+  buildForm(); buildQuestions(); compute(); document.getElementById('out').value='';
+  setStatus('', true);
+}
+['kid','age','rep','dt'].forEach(id=>document.addEventListener('input',e=>{if(e.target.id===id)save();}));
+</script>
+</body>
+</html>
